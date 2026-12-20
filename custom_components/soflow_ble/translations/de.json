@@ -18,6 +18,10 @@
         "data": {
           "address": "Bluetooth-Adresse"
         }
+      },
+      "unverified": {
+        "title": "Ohne Verbindung einrichten?",
+        "description": "{name} hat keine Verbindung angenommen. Viele Scooter sprechen nur mit dem Handy, mit dem sie gekoppelt sind.\n\nDie Reifendrucksensoren funktionieren ohne Verbindung. Akku, Spannung und Kilometerstand bleiben leer, bis eine Verbindung klappt.\n\nTrotzdem einrichten?"
       }
     },
     "abort": {

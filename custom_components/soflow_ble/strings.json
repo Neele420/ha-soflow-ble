@@ -18,6 +18,10 @@
         "data": {
           "address": "Bluetooth address"
         }
+      },
+      "unverified": {
+        "title": "Set up without a connection?",
+        "description": "{name} did not accept a connection. Many scooters only talk to the phone they are paired with.\n\nThe tyre pressure sensors work without a connection. Battery, voltage and odometer stay unavailable until a connection succeeds.\n\nSet it up anyway?"
       }
     },
     "abort": {

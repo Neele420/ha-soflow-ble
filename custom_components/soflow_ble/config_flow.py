@@ -39,6 +39,8 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 _MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 MANUAL_CHOICE = "manual"
+# Verification errors after which the entry may still be created (tyre sensors need no connection).
+_UNREACHABLE = ("not_found", "cannot_connect")
 
 
 class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -49,6 +51,7 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._discovery: bluetooth.BluetoothServiceInfoBleak | None = None
         self._candidates: dict[str, str] = {}
+        self._unverified: tuple[str, str | None] | None = None
 
     # ── discovery ──
 
@@ -71,6 +74,8 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
             error = await self._async_verify(info.address, info.name)
             if error is None:
                 return self._create(info.address, info.name)
+            if error in _UNREACHABLE:
+                return await self._async_offer_unverified(info.address, info.name, error)
             errors["base"] = error
         return self.async_show_form(
             step_id="confirm",
@@ -92,6 +97,8 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
             error = await self._async_verify(address, name)
             if error is None:
                 return self._create(address, name)
+            if error in _UNREACHABLE:
+                return await self._async_offer_unverified(address, name, error)
             return self._user_form({"base": error})
 
         configured = self._async_current_ids(include_ignore=False)
@@ -125,12 +132,36 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
                 error = await self._async_verify(address, None)
                 if error is None:
                     return self._create(address, None)
+                if error in _UNREACHABLE:
+                    return await self._async_offer_unverified(address, None, error)
                 errors["base"] = error
         return self.async_show_form(
             step_id="manual",
             data_schema=vol.Schema({vol.Required(CONF_ADDRESS): str}),
             errors=errors,
         )
+
+    # ── setup without a connection ──
+
+    async def _async_offer_unverified(
+        self, address: str, name: str | None, error: str
+    ) -> ConfigFlowResult:
+        self._unverified = (address, name)
+        return self.async_show_form(
+            step_id="unverified",
+            description_placeholders={"name": name or address, "reason": error},
+        )
+
+    async def async_step_unverified(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The scooter did not accept a connection (e.g. it only talks to its paired phone).
+
+        Tyre pressure needs no connection, so the entry can still be created; the battery poll
+        then reports "unreachable" until a connection works.
+        """
+        assert self._unverified is not None
+        address, name = self._unverified
+        _LOGGER.info("Setting up %s without a verified connection", address)
+        return self._create(address, name)
 
     # ── verification ──
 
