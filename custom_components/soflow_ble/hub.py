@@ -196,7 +196,11 @@ class SoflowHub:
         if self._learn_slot and reading.burst:
             other = self.mac_for(REAR if self._learn_slot == FRONT else FRONT)
             if addr != other:
-                self._finish_learn(addr)
+                # Keep this reading: the sensor goes back to sleep soon and may not send again
+                # before the next ride.
+                self._finish_learn(
+                    addr, WheelState(addr, reading.bar, reading.temperature, now.isoformat())
+                )
                 return  # the entry reloads with the new assignment
 
         for slot in (FRONT, REAR):
@@ -234,13 +238,13 @@ class SoflowHub:
         async_dispatcher_send(self.hass, self.signal)
 
     @callback
-    def _finish_learn(self, addr: str) -> None:
+    def _finish_learn(self, addr: str, state: WheelState) -> None:
         slot = self._learn_slot
         self._learn_slot = None
         if self._learn_cancel:
             self._learn_cancel()
             self._learn_cancel = None
-        self.wheels[slot] = WheelState(mac=addr)
+        self.wheels[slot] = state
         persistent_notification.async_create(
             self.hass,
             f"Reifensensor {'vorne' if slot == FRONT else 'hinten'} angelernt: {addr}",
