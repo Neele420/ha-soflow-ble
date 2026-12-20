@@ -86,7 +86,7 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
             if address == MANUAL_CHOICE:
                 return await self.async_step_manual()
             address = address.upper()
-            await self.async_set_unique_id(address)
+            await self.async_set_unique_id(address, raise_on_progress=False)
             self._abort_if_unique_id_configured()
             name = self._candidates.get(address)
             error = await self._async_verify(address, name)
@@ -120,7 +120,7 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
             if not _MAC_RE.match(address):
                 errors["base"] = "invalid_address"
             else:
-                await self.async_set_unique_id(address)
+                await self.async_set_unique_id(address, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
                 error = await self._async_verify(address, None)
                 if error is None:
