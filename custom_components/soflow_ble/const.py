@@ -12,6 +12,9 @@ CONF_REAR_MAX = "rear_max_bar"
 CONF_BATTERY_MIN = "battery_min"
 CONF_STALE_HOURS = "stale_hours"
 CONF_POLL_MINUTES = "poll_minutes"
+# Pair the Bluetooth proxy with the scooter when it answers "insufficient authentication" (as the
+# official app does). Off by default: pairing changes the scooter's state.
+CONF_ALLOW_PAIRING = "allow_pairing"
 
 DEFAULT_MIN_BAR = 2.2
 DEFAULT_MAX_BAR = 3.5

@@ -50,7 +50,11 @@
           "rear_max_bar": "Rear: warn above",
           "battery_min": "Battery: warn below",
           "stale_hours": "Warn if a tyre sensor is silent longer than (0 = off)",
-          "poll_minutes": "Read battery at most every (0 = button only)"
+          "poll_minutes": "Read battery at most every (0 = button only)",
+          "allow_pairing": "Pair with the scooter (needed for battery on a GT2)"
+        },
+        "data_description": {
+          "allow_pairing": "Pair the Bluetooth proxy with the scooter when it asks for it. The scooter may then have to be paired with the phone app again."
         }
       }
     },

@@ -50,7 +50,11 @@
           "rear_max_bar": "Hinten: warnen über",
           "battery_min": "Akku: warnen unter",
           "stale_hours": "Warnen, wenn ein Reifensensor länger schweigt als (0 = aus)",
-          "poll_minutes": "Akku höchstens abfragen alle (0 = nur per Knopf)"
+          "poll_minutes": "Akku höchstens abfragen alle (0 = nur per Knopf)",
+          "allow_pairing": "Mit dem Scooter koppeln (für den Akku beim GT2 nötig)"
+        },
+        "data_description": {
+          "allow_pairing": "Den Bluetooth-Proxy mit dem Scooter koppeln, wenn er es verlangt. Danach muss der Scooter eventuell neu mit der Handy-App gekoppelt werden."
         }
       }
     },

@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from . import protocol
 from .const import (
+    CONF_ALLOW_PAIRING,
     CONF_BATTERY_MIN,
     CONF_FRONT_MAC,
     CONF_FRONT_MAX,
@@ -301,6 +302,8 @@ class SoflowOptionsFlow(OptionsFlow):
                     selector.NumberSelector(selector.NumberSelectorConfig(
                         min=0, max=1440, step=1, unit_of_measurement="min",
                         mode=selector.NumberSelectorMode.BOX)),
+                vol.Required(CONF_ALLOW_PAIRING, default=opt(CONF_ALLOW_PAIRING, False)):
+                    selector.BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

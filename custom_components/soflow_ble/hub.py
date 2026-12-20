@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from . import protocol
 from .const import (
+    CONF_ALLOW_PAIRING,
     CONF_FRONT_MAC,
     CONF_SERIAL,
     CONF_POLL_MINUTES,
@@ -388,13 +389,42 @@ class SoflowHub:
                 if parsed is not None and not got.done():
                     got.set_result(parsed)
 
-            await client.start_notify(notify_uuid, on_notify)
-            char = client.services.get_characteristic(write_uuid)
-            no_response = char is not None and "write-without-response" in char.properties
-            for frame in protocol.after_connect_frames():
-                await client.write_gatt_char(
-                    write_uuid, protocol.encrypt(frame), response=not no_response
-                )
+            notifying = False
+
+            async def handshake() -> None:
+                nonlocal notifying
+                if not notifying:
+                    await client.start_notify(notify_uuid, on_notify)
+                    notifying = True
+                char = client.services.get_characteristic(write_uuid)
+                no_response = char is not None and "write-without-response" in char.properties
+                for frame in protocol.after_connect_frames():
+                    await client.write_gatt_char(
+                        write_uuid, protocol.encrypt(frame), response=not no_response
+                    )
+
+            try:
+                await handshake()
+            except Exception as err:  # noqa: BLE001 - BLE stacks raise many types
+                if not _is_auth_error(err):
+                    raise
+                # The GT2 only serves its data over a paired, encrypted link.
+                if not self.entry.options.get(CONF_ALLOW_PAIRING, False):
+                    raise RuntimeError(
+                        "der Scooter verlangt eine Kopplung: in den Optionen "
+                        "„Mit dem Scooter koppeln“ einschalten"
+                    ) from err
+                _LOGGER.info("%s requires pairing, pairing via %s", self.uid, device.address)
+                try:
+                    paired = await client.pair()
+                except NotImplementedError as perr:
+                    raise RuntimeError(
+                        "der Bluetooth-Proxy kann nicht koppeln (ESPHome-Proxy mit aktiven "
+                        "Verbindungen nötig)"
+                    ) from perr
+                if paired is False:
+                    raise RuntimeError("Kopplung mit dem Scooter fehlgeschlagen") from err
+                await handshake()
             try:
                 return await asyncio.wait_for(got, REALTIME_TIMEOUT_S)
             except TimeoutError:
@@ -411,3 +441,14 @@ class SoflowHub:
             "scooter": self.scooter,
             "scooter_updated": self.scooter_updated,
         }
+
+
+def _is_auth_error(err: BaseException) -> bool:
+    """GATT "insufficient authentication" (5) or "insufficient encryption" (15)."""
+    text = str(err).lower()
+    return (
+        "insufficient authentication" in text
+        or "insufficient encryption" in text
+        or "error=5 " in text
+        or "error=15 " in text
+    )
