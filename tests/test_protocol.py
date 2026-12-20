@@ -94,6 +94,18 @@ def test_scooter_candidates():
     assert not protocol.is_candidate("ANPC")
     assert not protocol.is_candidate(None, [])
 
+
+def test_serial_from_manufacturer():
+    # Made-up serial in the layout a GT2 sends (company 93, ASCII, NUL padded).
+    md = {93: b"SFSGT000000123\x00\x00"}
+    assert protocol.serial_from_manufacturer(md) == "SFSGT000000123"
+    assert protocol.is_candidate(None, None, md)
+    assert protocol.model_from_serial("SFSGT000000123") == "SO4 Pro GT / GT2"
+    assert protocol.serial_from_manufacturer({93: b"\x00\x00"}) is None
+    assert protocol.serial_from_manufacturer({93: b"HELLO123\x00"}) is None
+    assert protocol.serial_from_manufacturer({0x20A5: b"SFSGT000000123"}) is None
+    assert protocol.serial_from_manufacturer(None) is None
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

@@ -6,6 +6,7 @@ from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceIn
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
+from . import protocol
 from .const import DOMAIN
 from .hub import SoflowHub
 
@@ -19,13 +20,15 @@ class SoflowEntity(Entity):
     def __init__(self, hub: SoflowHub, key: str) -> None:
         self.hub = hub
         self._attr_translation_key = key
-        self._attr_unique_id = f"{hub.address}_{key}"
+        self._attr_unique_id = f"{hub.uid}_{key}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, hub.address)},
-            connections={(CONNECTION_BLUETOOTH, hub.address)},
+            identifiers={(DOMAIN, hub.uid)},
+            # A changing address is no device connection; only fixed-address units get one.
+            connections=set() if hub.serial else {(CONNECTION_BLUETOOTH, hub.address)},
             name=hub.name,
             manufacturer="SoFlow",
-            model="SO One Pro family",
+            model=protocol.model_from_serial(hub.serial),
+            serial_number=hub.serial,
         )
 
     async def async_added_to_hass(self) -> None:

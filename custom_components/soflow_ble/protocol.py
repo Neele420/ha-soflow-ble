@@ -47,9 +47,44 @@ def is_model_name(name: str | None) -> bool:
     return bool(name) and name.upper().startswith(SCOOTER_NAME_PREFIXES)
 
 
-def is_candidate(name: str | None, service_uuids: list[str] | None = None) -> bool:
-    """True for anything that may be a supported scooter (needs a GATT check unless is_model_name)."""
-    if is_model_name(name):
+# The scan response of a "SoFlow" unit carries its serial number as manufacturer data under company
+# id 93 (0x005D), ASCII, NUL-padded, e.g. "SFSGT..." for a GT2. The BLE address is a resolvable
+# private address that changes every few minutes, so the serial is the only stable identity.
+SERIAL_COMPANY_ID = 0x005D
+SERIAL_PREFIX_BYTES = b"SFS"
+
+
+def serial_from_manufacturer(manufacturer_data: dict[int, bytes] | None) -> str | None:
+    """The scooter's serial number from its manufacturer data, or None."""
+    raw = (manufacturer_data or {}).get(SERIAL_COMPANY_ID)
+    if not raw:
+        return None
+    text = bytes(raw).split(b"\x00", 1)[0]
+    try:
+        serial = text.decode("ascii").strip()
+    except UnicodeDecodeError:
+        return None
+    if len(serial) < 6 or not serial.isalnum() or not is_model_name(serial):
+        return None
+    return serial.upper()
+
+
+def model_from_serial(serial: str | None) -> str:
+    """Human-readable model family from the serial prefix."""
+    if serial and serial.upper().startswith("SFSGT"):
+        return "SO4 Pro GT / GT2"
+    if serial and serial.upper().startswith("SFSOP"):
+        return "SO One Pro"
+    return "SO One Pro family"
+
+
+def is_candidate(
+    name: str | None,
+    service_uuids: list[str] | None = None,
+    manufacturer_data: dict[int, bytes] | None = None,
+) -> bool:
+    """True for anything that may be a supported scooter (needs a GATT check unless identified)."""
+    if is_model_name(name) or serial_from_manufacturer(manufacturer_data):
         return True
     if name and name.strip().lower().startswith(GENERIC_NAME.lower()):
         return True

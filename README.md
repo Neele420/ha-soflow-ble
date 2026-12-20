@@ -45,9 +45,11 @@ Home Assistant neu starten.
 1. Den Scooter einschalten und **in der Handy-App trennen**. Solange ein Handy verbunden ist, ist
    er unsichtbar.
 2. HA bietet den Scooter unter *Einstellungen → Geräte & Dienste* als „Entdeckt“ an. Sonst
-   *Integration hinzufügen → SoFlow BLE*. Viele Scooter (z. B. GT 2) melden sich nur als „SoFlow“.
-   HA verbindet sich dann einmal kurz und prüft das Modell. Wird nichts gefunden, kannst du die
-   Bluetooth-Adresse von Hand eingeben.
+   *Integration hinzufügen → SoFlow BLE*. Viele Scooter (z. B. GT 2) melden sich nur als „SoFlow“
+   und wechseln alle paar Minuten ihre Bluetooth-Adresse. Die Integration erkennt sie deshalb an
+   der Seriennummer, die sie mitsenden, und erscheint in der Liste als „SoFlow SFSGT…“. Ältere
+   Geräte ohne Seriennummer prüft HA mit einer kurzen Verbindung. Nimmt der Scooter keine an,
+   kannst du ihn trotzdem einrichten: Der Reifendruck braucht keine Verbindung.
 3. **Reifensensoren zuordnen:** Die Sensoren senden keine Radposition. Auf der Geräteseite
    *Reifensensor vorne anlernen* drücken und dann den vorderen Sensor ab- und wieder anschrauben.
    Das Gleiche für hinten. Immer nur einen Sensor anfassen. Alternativ unter *Konfigurieren* aus der

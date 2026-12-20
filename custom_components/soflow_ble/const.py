@@ -27,3 +27,4 @@ REALTIME_TIMEOUT_S = 15.0
 
 FRONT = "front"
 REAR = "rear"
+CONF_SERIAL = "serial"

@@ -26,6 +26,7 @@ from .const import (
     CONF_REAR_MAC,
     CONF_REAR_MAX,
     CONF_REAR_MIN,
+    CONF_SERIAL,
     CONF_STALE_HOURS,
     DEFAULT_BATTERY_MIN,
     DEFAULT_MAX_BAR,
@@ -39,18 +40,31 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 _MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 MANUAL_CHOICE = "manual"
+
+
+def _title(name: str | None, address: str, serial: str | None) -> str:
+    if serial:
+        return f"SoFlow {serial}"
+    generic = not name or name.strip().lower() == protocol.GENERIC_NAME.lower()
+    return f"SoFlow {address.upper()[-5:]}" if generic else name
 # Verification errors after which the entry may still be created (tyre sensors need no connection).
 _UNREACHABLE = ("not_found", "cannot_connect")
 
 
 class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Set up one scooter."""
+    """Set up one scooter.
+
+    A scooter that sends its serial number (manufacturer data) is identified by it: its address
+    changes every few minutes. Units without one are identified by their address.
+    """
 
     VERSION = 1
 
     def __init__(self) -> None:
         self._discovery: bluetooth.BluetoothServiceInfoBleak | None = None
-        self._candidates: dict[str, str] = {}
+        self._serial: str | None = None
+        # choice key (serial or address) -> (address, name, serial)
+        self._candidates: dict[str, tuple[str, str | None, str | None]] = {}
         self._unverified: tuple[str, str | None] | None = None
 
     # ── discovery ──
@@ -58,12 +72,20 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_bluetooth(
         self, discovery_info: bluetooth.BluetoothServiceInfoBleak
     ) -> ConfigFlowResult:
-        await self.async_set_unique_id(discovery_info.address.upper())
-        self._abort_if_unique_id_configured()
-        if not protocol.is_candidate(discovery_info.name, discovery_info.service_uuids):
+        info = discovery_info
+        serial = protocol.serial_from_manufacturer(info.manufacturer_data)
+        if serial:
+            await self.async_set_unique_id(serial)
+        elif protocol.is_model_name(info.name):
+            await self.async_set_unique_id(info.address.upper())
+        else:
+            # Generic "SoFlow" advert without its scan response yet: discovery fires again for the
+            # manufacturer-data matcher once the serial arrives.
             return self.async_abort(reason="not_supported")
-        self._discovery = discovery_info
-        self.context["title_placeholders"] = {"name": discovery_info.name or discovery_info.address}
+        self._abort_if_unique_id_configured()
+        self._discovery = info
+        self._serial = serial
+        self.context["title_placeholders"] = {"name": _title(info.name, info.address, serial)}
         return await self.async_step_confirm()
 
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -71,6 +93,8 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
         info = self._discovery
         errors: dict[str, str] = {}
         if user_input is not None:
+            if self._serial:
+                return self._create(info.address, info.name, self._serial)
             error = await self._async_verify(info.address, info.name)
             if error is None:
                 return self._create(info.address, info.name)
@@ -79,7 +103,7 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = error
         return self.async_show_form(
             step_id="confirm",
-            description_placeholders={"name": info.name or info.address},
+            description_placeholders={"name": _title(info.name, info.address, self._serial)},
             errors=errors,
         )
 
@@ -87,13 +111,14 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            address = user_input[CONF_ADDRESS]
-            if address == MANUAL_CHOICE:
+            key = user_input[CONF_ADDRESS]
+            if key == MANUAL_CHOICE:
                 return await self.async_step_manual()
-            address = address.upper()
-            await self.async_set_unique_id(address, raise_on_progress=False)
+            address, name, serial = self._candidates[key]
+            await self.async_set_unique_id(serial or address, raise_on_progress=False)
             self._abort_if_unique_id_configured()
-            name = self._candidates.get(address)
+            if serial:
+                return self._create(address, name, serial)
             error = await self._async_verify(address, name)
             if error is None:
                 return self._create(address, name)
@@ -102,17 +127,35 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._user_form({"base": error})
 
         configured = self._async_current_ids(include_ignore=False)
-        self._candidates = {}
+        by_serial: dict[str, bluetooth.BluetoothServiceInfoBleak] = {}
+        by_address: dict[str, bluetooth.BluetoothServiceInfoBleak] = {}
         for info in bluetooth.async_discovered_service_info(self.hass, connectable=True):
-            addr = info.address.upper()
-            if addr not in configured and protocol.is_candidate(info.name, info.service_uuids):
-                self._candidates[addr] = info.name or addr
+            serial = protocol.serial_from_manufacturer(info.manufacturer_data)
+            if serial:
+                if serial not in configured and (
+                    serial not in by_serial or info.time > by_serial[serial].time
+                ):
+                    by_serial[serial] = info  # newest address of each scooter
+            elif protocol.is_candidate(info.name, info.service_uuids):
+                if info.address.upper() not in configured:
+                    by_address[info.address.upper()] = info
+        self._candidates = {}
+        for serial, info in by_serial.items():
+            self._candidates[serial] = (info.address.upper(), info.name, serial)
+        # Serial-less "SoFlow" entries are mostly old addresses of the same scooters: list them only
+        # when no scooter sent its serial.
+        if not by_serial:
+            for addr, info in by_address.items():
+                self._candidates[addr] = (addr, info.name, None)
         if not self._candidates:
             return await self.async_step_manual()
         return self._user_form({})
 
     def _user_form(self, errors: dict[str, str]) -> ConfigFlowResult:
-        choices = {addr: f"{name} ({addr})" for addr, name in self._candidates.items()}
+        choices = {
+            key: (f"SoFlow {serial}" if serial else f"{name or addr} ({addr})")
+            for key, (addr, name, serial) in self._candidates.items()
+        }
         choices[MANUAL_CHOICE] = "Adresse von Hand eingeben / enter address manually"
         return self.async_show_form(
             step_id="user",
@@ -153,11 +196,7 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_unverified(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The scooter did not accept a connection (e.g. it only talks to its paired phone).
-
-        Tyre pressure needs no connection, so the entry can still be created; the battery poll
-        then reports "unreachable" until a connection works.
-        """
+        """The scooter did not accept a connection; tyre pressure needs none, so allow it anyway."""
         assert self._unverified is not None
         address, name = self._unverified
         _LOGGER.info("Setting up %s without a verified connection", address)
@@ -168,9 +207,8 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_verify(self, address: str, name: str | None) -> str | None:
         """None if the device is a supported scooter, else an error key.
 
-        A model name (SFSGT/SFSOP/SFSRE) is trusted; anything else (the generic "SoFlow" name, a
-        manually entered address) is connected once to confirm the KingMeter GATT service, as the
-        app does after connecting.
+        A model name (SFSGT/SFSOP/SFSRE) is trusted; anything else is connected once to confirm the
+        KingMeter GATT service, as the app does after connecting.
         """
         if protocol.is_model_name(name):
             return None
@@ -192,11 +230,12 @@ class SoflowConfigFlow(ConfigFlow, domain=DOMAIN):
         return None if ok else "not_supported"
 
     @callback
-    def _create(self, address: str, name: str | None) -> ConfigFlowResult:
+    def _create(self, address: str, name: str | None, serial: str | None = None) -> ConfigFlowResult:
         address = address.upper()
-        generic = not name or name.strip().lower() == protocol.GENERIC_NAME.lower()
-        title = f"SoFlow {address[-5:]}" if generic else name
-        return self.async_create_entry(title=title, data={CONF_ADDRESS: address})
+        data: dict[str, Any] = {CONF_ADDRESS: address}
+        if serial:
+            data[CONF_SERIAL] = serial
+        return self.async_create_entry(title=_title(name, address, serial), data=data)
 
     @staticmethod
     @callback

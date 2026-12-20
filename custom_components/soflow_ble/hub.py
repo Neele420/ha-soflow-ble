@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from . import protocol
 from .const import (
     CONF_FRONT_MAC,
+    CONF_SERIAL,
     CONF_POLL_MINUTES,
     CONF_REAR_MAC,
     CONNECT_SETTLE_S,
@@ -66,7 +67,11 @@ class SoflowHub:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
+        # With a serial, the scooter is followed by it and `address` is only the last address it used
+        # (it changes every few minutes). Without one (fixed-address units) the address is the identity.
+        self.serial: str | None = entry.data.get(CONF_SERIAL)
         self.address: str = entry.data["address"].upper()
+        self.uid: str = self.serial or self.address
         self.name: str = entry.title
         self.signal = f"{DOMAIN}_{entry.entry_id}_update"
 
@@ -116,11 +121,18 @@ class SoflowHub:
         if self.poll_minutes > 0:
             # Poll when the scooter shows up (it only advertises while switched on and while no
             # phone is connected) and on a timer; both respect the minimum interval.
+            matcher = (
+                bluetooth.BluetoothCallbackMatcher(
+                    manufacturer_id=protocol.SERIAL_COMPANY_ID, connectable=True
+                )
+                if self.serial
+                else bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True)
+            )
             self._unsubs.append(
                 bluetooth.async_register_callback(
                     self.hass,
                     self._on_scooter_advertisement,
-                    bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
+                    matcher,
                     bluetooth.BluetoothScanningMode.ACTIVE,
                 )
             )
@@ -236,6 +248,12 @@ class SoflowHub:
     def _on_scooter_advertisement(
         self, info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
     ) -> None:
+        if self.serial:
+            if protocol.serial_from_manufacturer(info.manufacturer_data) != self.serial:
+                return
+            if info.address.upper() != self.address:
+                _LOGGER.debug("%s now advertises as %s", self.serial, info.address)
+                self.address = info.address.upper()
         self._maybe_poll()
 
     @callback
@@ -255,13 +273,13 @@ class SoflowHub:
             minutes=self.poll_minutes
         ):
             return
-        self.hass.async_create_background_task(self.async_poll(), f"{DOMAIN} poll {self.address}")
+        self.hass.async_create_background_task(self.async_poll(), f"{DOMAIN} poll {self.uid}")
 
     async def async_poll(self) -> bool:
         """Connect briefly, read one realtime frame, disconnect. True on success."""
         async with self._poll_lock:
             self._last_poll_attempt = dt_util.utcnow()
-            device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+            device = self._current_device()
             if device is None:
                 self.last_poll_error = "nicht erreichbar (aus oder mit Handy verbunden)"
                 async_dispatcher_send(self.hass, self.signal)
@@ -283,6 +301,18 @@ class SoflowHub:
             await self._store.async_save(self._as_store())
             async_dispatcher_send(self.hass, self.signal)
             return True
+
+    def _current_device(self):
+        """BLEDevice at the scooter's current address; with a serial, the most recently seen one."""
+        if self.serial:
+            matches = [
+                info
+                for info in bluetooth.async_discovered_service_info(self.hass, connectable=True)
+                if protocol.serial_from_manufacturer(info.manufacturer_data) == self.serial
+            ]
+            if matches:
+                self.address = max(matches, key=lambda i: i.time).address.upper()
+        return bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
 
     async def _async_read_realtime(self, device) -> protocol.ScooterData | None:
         client = await establish_connection(
