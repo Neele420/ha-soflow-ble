@@ -4,18 +4,32 @@
     "step": {
       "user": {
         "title": "Choose scooter",
-        "description": "Switch the scooter on and disconnect the phone app so it advertises.",
+        "description": "Switch the scooter on and disconnect the phone app so it advertises. Many scooters (e.g. GT2) only show up as \"SoFlow\".",
         "data": {
           "address": "Scooter"
         }
       },
       "confirm": {
-        "description": "Set up {name}?"
+        "description": "Set up {name}? Home Assistant connects briefly to check that it is a supported model."
+      },
+      "manual": {
+        "title": "Enter scooter address",
+        "description": "No scooter found automatically. Enter its Bluetooth address (e.g. AA:BB:CC:DD:EE:FF), shown by the phone app when connecting. Scooter must be on and not connected to the phone.",
+        "data": {
+          "address": "Bluetooth address"
+        }
       }
     },
     "abort": {
       "no_devices_found": "No SoFlow scooter (SO4 Pro GT/GT2, Core2, SO One Pro) found.",
-      "already_configured": "Scooter is already set up."
+      "already_configured": "Scooter is already set up.",
+      "not_supported": "This device is not a supported SoFlow model."
+    },
+    "error": {
+      "not_found": "Scooter not reachable. Switch it on, disconnect the phone app and try again.",
+      "cannot_connect": "Could not connect to the scooter. Try again closer to the Bluetooth adapter or proxy.",
+      "not_supported": "This device is not a supported model (no KingMeter service: SO4 Pro GT/GT2, Core2, SO One Pro only).",
+      "invalid_address": "Invalid address. Format: AA:BB:CC:DD:EE:FF"
     }
   },
   "options": {

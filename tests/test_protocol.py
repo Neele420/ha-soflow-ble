@@ -84,6 +84,16 @@ def test_anpc_manufacturer_dict_matches_raw():
         assert r.burst == (state == 0x02)
 
 
+
+def test_scooter_candidates():
+    assert protocol.is_model_name("SFSGT12345")
+    assert not protocol.is_model_name("SoFlow")
+    # a GT2 advertises only the generic name (app log: "name=SoFlow")
+    assert protocol.is_candidate("SoFlow")
+    assert protocol.is_candidate(None, ["43480001-F001-4B49-4E47-204D45544552"])
+    assert not protocol.is_candidate("ANPC")
+    assert not protocol.is_candidate(None, [])
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

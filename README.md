@@ -45,7 +45,9 @@ Home Assistant neu starten.
 1. Den Scooter einschalten und **in der Handy-App trennen**. Solange ein Handy verbunden ist, ist
    er unsichtbar.
 2. HA bietet den Scooter unter *Einstellungen → Geräte & Dienste* als „Entdeckt“ an. Sonst
-   *Integration hinzufügen → SoFlow BLE*.
+   *Integration hinzufügen → SoFlow BLE*. Viele Scooter (z. B. GT 2) melden sich nur als „SoFlow“.
+   HA verbindet sich dann einmal kurz und prüft das Modell. Wird nichts gefunden, kannst du die
+   Bluetooth-Adresse von Hand eingeben.
 3. **Reifensensoren zuordnen:** Die Sensoren senden keine Radposition. Auf der Geräteseite
    *Reifensensor vorne anlernen* drücken und dann den vorderen Sensor ab- und wieder anschrauben.
    Das Gleiche für hinten. Immer nur einen Sensor anfassen. Alternativ unter *Konfigurieren* aus der

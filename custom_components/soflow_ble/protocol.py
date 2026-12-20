@@ -33,8 +33,27 @@ TRANSPORTS: dict[str, tuple[str, str, str]] = {
     ),
 }
 
+KINGMETER_SERVICE_UUID = TRANSPORTS["kingmeter"][0]
+
 # Advertised-name prefixes of the SO One Pro family (Models.java: proto "soonepro").
 SCOOTER_NAME_PREFIXES = ("SFSGT", "SFSOP", "SFSRE")
+# Many units (e.g. a GT2) advertise only the generic name "SoFlow"; the model is then known only after
+# connecting, from the KingMeter GATT service (BleManager: "classified from KINGMETER service").
+GENERIC_NAME = "SoFlow"
+
+
+def is_model_name(name: str | None) -> bool:
+    """True when the advertised name alone identifies the SO One Pro family."""
+    return bool(name) and name.upper().startswith(SCOOTER_NAME_PREFIXES)
+
+
+def is_candidate(name: str | None, service_uuids: list[str] | None = None) -> bool:
+    """True for anything that may be a supported scooter (needs a GATT check unless is_model_name)."""
+    if is_model_name(name):
+        return True
+    if name and name.strip().lower().startswith(GENERIC_NAME.lower()):
+        return True
+    return KINGMETER_SERVICE_UUID in [u.lower() for u in (service_uuids or [])]
 
 # ── Crypto (Crypto.java, spec 3.1) ──
 
