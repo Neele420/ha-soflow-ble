@@ -1,0 +1,97 @@
+"""Tests for soflow_ble/protocol.py. Run: python3 -m pytest tests (or run this file)."""
+
+import importlib.util
+import pathlib
+import sys
+
+_P = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "soflow_ble" / "protocol.py"
+_spec = importlib.util.spec_from_file_location("soflow_protocol", _P)
+protocol = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = protocol
+_spec.loader.exec_module(protocol)
+
+
+def test_aes_vector_from_app_selftest():
+    # Crypto.selfTest(): D7 07 A9 00 00 C8 78 -> key A ciphertext
+    enc = protocol.encrypt(bytes.fromhex("D707A90000C878"))
+    assert enc.hex().upper() == "69570AC61E3B0F019ABFC5D6BFAC0A7E"
+    assert protocol.decrypt(enc)[:7].hex().upper() == "D707A90000C878"
+
+
+def test_build_frame_matches_app():
+    assert protocol.build_frame(0xA9, bytes([0x00, 0xC8])).hex().upper() == "D707A90000C878"
+    assert protocol.build_frame(0xA6, b"\x01").hex().upper() == "D706A60001AD"
+    assert protocol.build_frame(0x1D).hex().upper() == "D7051D0022"
+
+
+def _realtime(battery=87, voltage=520, total=1234, errors=0):
+    f = bytearray(27)
+    f[0], f[1], f[2], f[3] = 0xD7, 27, 0x1D, 0x00
+    f[4] = 0x81  # locked + headlight
+    f[7:9] = voltage.to_bytes(2, "big")
+    f[11:15] = errors.to_bytes(4, "little")
+    f[15], f[16], f[17] = 0x61, 0x12, 0x23
+    f[18:20] = (57).to_bytes(2, "big")
+    f[20:22] = total.to_bytes(2, "big")
+    f[22] = battery
+    f[26] = sum(f[1:26]) & 0xFF
+    return bytes(f)
+
+
+def test_parse_realtime():
+    d = protocol.parse_realtime(_realtime(errors=0b000101))
+    assert d.battery == 87
+    assert d.voltage == 52.0
+    assert d.total_km == 1234.0
+    assert d.trip_km == 5.7
+    assert d.firmware == "6.1"
+    assert d.errors == ["brake", "motor"]
+    assert d.locked and d.headlight
+
+
+def test_assembler_split_frame():
+    frame = _realtime()
+    asm = protocol.FrameAssembler()
+    assert asm.feed(frame[:20]) is None
+    assert asm.feed(frame[20:]) == frame
+
+
+def test_parse_realtime_rejects_short():
+    assert protocol.parse_realtime(_realtime()[:20]) is None
+
+
+# Real ANPC advertisements from the HCI log (btsnoop_hci.log.last, 2026-12-20 13:51).
+HCI = {
+    "00201400920092": (0.0, 20, 0x00),   # unscrewed: 14.6 PSI absolute
+    "02201401f601f6": (2.45, 20, 0x02),  # screwed on, wake burst
+    "022013021f021f": (2.74, 19, 0x02),
+}
+
+
+def test_anpc_raw_from_hci_log():
+    for tail, (bar, temp, state) in HCI.items():
+        raw = bytes.fromhex("0201060303a5270509414e504308ff" + tail)
+        r = protocol.parse_anpc_raw(raw)
+        assert (r.bar, r.temperature, r.state) == (bar, temp, state), tail
+
+
+def test_anpc_manufacturer_dict_matches_raw():
+    for tail, (bar, temp, state) in HCI.items():
+        b = bytes.fromhex(tail)
+        company_id = b[0] | (b[1] << 8)  # little-endian, as BlueZ / ESPHome report it
+        r = protocol.parse_anpc_manufacturer({company_id: b[2:]})
+        assert (r.bar, r.temperature, r.state) == (bar, temp, state), tail
+        assert r.burst == (state == 0x02)
+
+
+if __name__ == "__main__":
+    fails = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print("ok  ", name)
+            except AssertionError as e:
+                fails += 1
+                print("FAIL", name, e)
+    sys.exit(1 if fails else 0)

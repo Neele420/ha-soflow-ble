@@ -1,0 +1,333 @@
+"""Runtime state: passive tyre-sensor listener, short scooter polls, learn mode, persistence."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+import logging
+from typing import Any
+
+from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
+
+from homeassistant.components import bluetooth, persistent_notification
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import protocol
+from .const import (
+    CONF_FRONT_MAC,
+    CONF_POLL_MINUTES,
+    CONF_REAR_MAC,
+    CONNECT_SETTLE_S,
+    DEFAULT_POLL_MINUTES,
+    DOMAIN,
+    FRONT,
+    LEARN_TIMEOUT_S,
+    NO_SENSOR,
+    REALTIME_TIMEOUT_S,
+    REAR,
+)
+
+_LOGGER = logging.getLogger(__name__)
+STORAGE_VERSION = 1
+
+
+@dataclass
+class WheelState:
+    """Last reading of a learned tyre sensor."""
+
+    mac: str | None = None
+    bar: float | None = None
+    temperature: int | None = None
+    last_seen: str | None = None  # ISO timestamp
+
+    @property
+    def last_seen_dt(self) -> datetime | None:
+        return dt_util.parse_datetime(self.last_seen) if self.last_seen else None
+
+
+@dataclass
+class SeenSensor:
+    """Any ANPC sensor heard recently (for the options dropdown)."""
+
+    bar: float
+    temperature: int
+    last_seen: datetime
+
+
+class SoflowHub:
+    """One config entry = one scooter with its two tyre sensors."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.address: str = entry.data["address"].upper()
+        self.name: str = entry.title
+        self.signal = f"{DOMAIN}_{entry.entry_id}_update"
+
+        self.wheels: dict[str, WheelState] = {FRONT: WheelState(), REAR: WheelState()}
+        self.scooter: dict[str, Any] = {}
+        self.scooter_updated: str | None = None
+        self.last_poll_error: str | None = None
+        self.seen: dict[str, SeenSensor] = {}
+
+        self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._poll_lock = asyncio.Lock()
+        self._last_poll_attempt: datetime | None = None
+        self._learn_slot: str | None = None
+        self._learn_cancel: CALLBACK_TYPE | None = None
+
+    # ── lifecycle ──
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        for slot in (FRONT, REAR):
+            stored = data.get(slot)
+            # Keep a stored reading only while it belongs to the sensor assigned now.
+            if isinstance(stored, dict) and stored.get("mac") and stored["mac"] == self.mac_for(slot):
+                self.wheels[slot] = WheelState(**stored)
+        self.scooter = data.get("scooter") or {}
+        self.scooter_updated = data.get("scooter_updated")
+
+    @callback
+    def async_start(self) -> None:
+        self._unsubs.append(
+            bluetooth.async_register_callback(
+                self.hass,
+                self._on_tpms_advertisement,
+                bluetooth.BluetoothCallbackMatcher(
+                    service_uuid=protocol.ANPC_SERVICE_UUID, connectable=False
+                ),
+                bluetooth.BluetoothScanningMode.PASSIVE,
+            )
+        )
+        # Re-evaluate time-based states (sensor silent too long) even when nothing is received.
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass, self._on_refresh_timer, timedelta(minutes=5)
+            )
+        )
+        if self.poll_minutes > 0:
+            # Poll when the scooter shows up (it only advertises while switched on and while no
+            # phone is connected) and on a timer; both respect the minimum interval.
+            self._unsubs.append(
+                bluetooth.async_register_callback(
+                    self.hass,
+                    self._on_scooter_advertisement,
+                    bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
+                    bluetooth.BluetoothScanningMode.ACTIVE,
+                )
+            )
+            self._unsubs.append(
+                async_track_time_interval(
+                    self.hass, self._on_poll_timer, timedelta(minutes=self.poll_minutes)
+                )
+            )
+
+    async def async_stop(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        if self._learn_cancel:
+            self._learn_cancel()
+        await self._store.async_save(self._as_store())
+
+    # ── options ──
+
+    @property
+    def poll_minutes(self) -> int:
+        return int(self.entry.options.get(CONF_POLL_MINUTES, DEFAULT_POLL_MINUTES))
+
+    def mac_for(self, slot: str) -> str | None:
+        key = CONF_FRONT_MAC if slot == FRONT else CONF_REAR_MAC
+        mac = self.entry.options.get(key)
+        return None if not mac or mac == NO_SENSOR else mac.upper()
+
+    @property
+    def learning(self) -> str | None:
+        return self._learn_slot
+
+    # ── tyre sensors ──
+
+    @callback
+    def _on_tpms_advertisement(
+        self, info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
+    ) -> None:
+        reading = protocol.parse_anpc_manufacturer(info.manufacturer_data)
+        if reading is None:
+            return
+        addr = info.address.upper()
+        now = dt_util.utcnow()
+        self.seen[addr] = SeenSensor(reading.bar, reading.temperature, now)
+
+        if self._learn_slot and reading.burst:
+            other = self.mac_for(REAR if self._learn_slot == FRONT else FRONT)
+            if addr != other:
+                self._finish_learn(addr)
+                return  # the entry reloads with the new assignment
+
+        for slot in (FRONT, REAR):
+            if addr == self.mac_for(slot):
+                self.wheels[slot] = WheelState(addr, reading.bar, reading.temperature, now.isoformat())
+                self._store.async_delay_save(self._as_store, 10)
+                async_dispatcher_send(self.hass, self.signal)
+                return
+
+    @callback
+    def async_start_learn(self, slot: str) -> None:
+        if self._learn_cancel:
+            self._learn_cancel()
+        self._learn_slot = slot
+        self._learn_cancel = async_call_later(self.hass, LEARN_TIMEOUT_S, self._learn_timeout)
+        persistent_notification.async_create(
+            self.hass,
+            f"Lernmodus {'vorne' if slot == FRONT else 'hinten'}: Sensor jetzt ab- und wieder "
+            f"anschrauben (max. {LEARN_TIMEOUT_S} s).",
+            title=self.name,
+            notification_id=f"{DOMAIN}_{self.entry.entry_id}_learn",
+        )
+        async_dispatcher_send(self.hass, self.signal)
+
+    @callback
+    def _learn_timeout(self, _now: datetime) -> None:
+        self._learn_slot = None
+        self._learn_cancel = None
+        persistent_notification.async_create(
+            self.hass,
+            "Anlernen abgebrochen: kein Reifensensor im Aufwach-Modus empfangen.",
+            title=self.name,
+            notification_id=f"{DOMAIN}_{self.entry.entry_id}_learn",
+        )
+        async_dispatcher_send(self.hass, self.signal)
+
+    @callback
+    def _finish_learn(self, addr: str) -> None:
+        slot = self._learn_slot
+        self._learn_slot = None
+        if self._learn_cancel:
+            self._learn_cancel()
+            self._learn_cancel = None
+        self.wheels[slot] = WheelState(mac=addr)
+        persistent_notification.async_create(
+            self.hass,
+            f"Reifensensor {'vorne' if slot == FRONT else 'hinten'} angelernt: {addr}",
+            title=self.name,
+            notification_id=f"{DOMAIN}_{self.entry.entry_id}_learn",
+        )
+        key = CONF_FRONT_MAC if slot == FRONT else CONF_REAR_MAC
+        self.hass.async_create_task(self._async_store_mac(key, addr))
+
+    async def _async_store_mac(self, key: str, addr: str) -> None:
+        await self._store.async_save(self._as_store())
+        # Updating the options reloads the entry (update listener) with the new assignment.
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, key: addr}
+        )
+
+    # ── scooter poll ──
+
+    @callback
+    def _on_scooter_advertisement(
+        self, info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
+    ) -> None:
+        self._maybe_poll()
+
+    @callback
+    def _on_refresh_timer(self, _now: datetime) -> None:
+        async_dispatcher_send(self.hass, self.signal)
+
+    @callback
+    def _on_poll_timer(self, _now: datetime) -> None:
+        self._maybe_poll()
+
+    @callback
+    def _maybe_poll(self) -> None:
+        if self._poll_lock.locked():
+            return
+        now = dt_util.utcnow()
+        if self._last_poll_attempt and now - self._last_poll_attempt < timedelta(
+            minutes=self.poll_minutes
+        ):
+            return
+        self.hass.async_create_background_task(self.async_poll(), f"{DOMAIN} poll {self.address}")
+
+    async def async_poll(self) -> bool:
+        """Connect briefly, read one realtime frame, disconnect. True on success."""
+        async with self._poll_lock:
+            self._last_poll_attempt = dt_util.utcnow()
+            device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+            if device is None:
+                self.last_poll_error = "nicht erreichbar (aus oder mit Handy verbunden)"
+                async_dispatcher_send(self.hass, self.signal)
+                return False
+            try:
+                data = await self._async_read_realtime(device)
+            except Exception as err:  # noqa: BLE001 - BLE stacks raise many types
+                _LOGGER.debug("Poll %s failed: %r", self.address, err)
+                self.last_poll_error = f"Verbindung fehlgeschlagen: {err}"
+                async_dispatcher_send(self.hass, self.signal)
+                return False
+            if data is None:
+                self.last_poll_error = "keine Echtzeitdaten empfangen"
+                async_dispatcher_send(self.hass, self.signal)
+                return False
+            self.scooter = asdict(data)
+            self.scooter_updated = dt_util.utcnow().isoformat()
+            self.last_poll_error = None
+            await self._store.async_save(self._as_store())
+            async_dispatcher_send(self.hass, self.signal)
+            return True
+
+    async def _async_read_realtime(self, device) -> protocol.ScooterData | None:
+        client = await establish_connection(
+            BleakClientWithServiceCache, device, self.name, max_attempts=2
+        )
+        try:
+            await asyncio.sleep(CONNECT_SETTLE_S)
+            write_uuid = notify_uuid = None
+            for service_uuid, w, n in protocol.TRANSPORTS.values():
+                if client.services.get_service(service_uuid) is not None:
+                    write_uuid, notify_uuid = w, n
+                    break
+            if write_uuid is None:
+                raise RuntimeError("kein SoFlow-GATT-Dienst gefunden")
+
+            assembler = protocol.FrameAssembler()
+            got: asyncio.Future[protocol.ScooterData] = self.hass.loop.create_future()
+
+            def on_notify(_char, value: bytearray) -> None:
+                frame = assembler.feed(bytes(value))
+                candidate = frame or assembler.pending
+                parsed = protocol.parse_realtime(candidate) if candidate else None
+                if parsed is not None and not got.done():
+                    got.set_result(parsed)
+
+            await client.start_notify(notify_uuid, on_notify)
+            char = client.services.get_characteristic(write_uuid)
+            no_response = char is not None and "write-without-response" in char.properties
+            for frame in protocol.after_connect_frames():
+                await client.write_gatt_char(
+                    write_uuid, protocol.encrypt(frame), response=not no_response
+                )
+            try:
+                return await asyncio.wait_for(got, REALTIME_TIMEOUT_S)
+            except TimeoutError:
+                return None
+        finally:
+            await client.disconnect()
+
+    # ── persistence ──
+
+    def _as_store(self) -> dict[str, Any]:
+        return {
+            FRONT: asdict(self.wheels[FRONT]),
+            REAR: asdict(self.wheels[REAR]),
+            "scooter": self.scooter,
+            "scooter_updated": self.scooter_updated,
+        }

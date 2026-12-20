@@ -1,0 +1,111 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Scooter auswählen",
+        "description": "Scooter einschalten und die Handy-App trennen, damit er sichtbar ist.",
+        "data": {
+          "address": "Scooter"
+        }
+      },
+      "confirm": {
+        "description": "{name} einrichten?"
+      }
+    },
+    "abort": {
+      "no_devices_found": "Kein SoFlow-Scooter (SO4 Pro GT/GT2, Core2, SO One Pro) gefunden.",
+      "already_configured": "Scooter ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Reifensensoren und Warnungen",
+        "description": "Kürzlich empfangene Sensoren stehen mit ihren aktuellen Werten in der Liste. Einen Sensor kurz abschrauben weckt ihn auf. Statt hier auszuwählen kannst du auch die Anlern-Knöpfe auf der Geräteseite nutzen.",
+        "data": {
+          "front_mac": "Reifensensor vorne",
+          "rear_mac": "Reifensensor hinten",
+          "front_min_bar": "Vorne: warnen unter",
+          "front_max_bar": "Vorne: warnen über",
+          "rear_min_bar": "Hinten: warnen unter",
+          "rear_max_bar": "Hinten: warnen über",
+          "battery_min": "Akku: warnen unter",
+          "stale_hours": "Warnen, wenn ein Reifensensor länger schweigt als (0 = aus)",
+          "poll_minutes": "Akku höchstens abfragen alle (0 = nur per Knopf)"
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "Vorne und hinten können nicht derselbe Sensor sein."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "front_pressure": {
+        "name": "Reifendruck vorne"
+      },
+      "front_temperature": {
+        "name": "Reifentemperatur vorne"
+      },
+      "front_last_seen": {
+        "name": "Reifensensor vorne zuletzt gesehen"
+      },
+      "rear_pressure": {
+        "name": "Reifendruck hinten"
+      },
+      "rear_temperature": {
+        "name": "Reifentemperatur hinten"
+      },
+      "rear_last_seen": {
+        "name": "Reifensensor hinten zuletzt gesehen"
+      },
+      "battery": {
+        "name": "Akku"
+      },
+      "voltage": {
+        "name": "Akkuspannung"
+      },
+      "odometer": {
+        "name": "Gesamtkilometer"
+      },
+      "errors": {
+        "name": "Fehler"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "scooter_last_update": {
+        "name": "Letzte Scooter-Abfrage"
+      },
+      "poll_status": {
+        "name": "Abfragestatus"
+      }
+    },
+    "binary_sensor": {
+      "front_pressure_problem": {
+        "name": "Reifendruck vorne Warnung"
+      },
+      "rear_pressure_problem": {
+        "name": "Reifendruck hinten Warnung"
+      },
+      "battery_low": {
+        "name": "Akku niedrig"
+      },
+      "tpms_stale": {
+        "name": "Reifensensor ohne Meldung"
+      }
+    },
+    "button": {
+      "learn_front": {
+        "name": "Reifensensor vorne anlernen"
+      },
+      "learn_rear": {
+        "name": "Reifensensor hinten anlernen"
+      },
+      "poll_now": {
+        "name": "Akku jetzt abfragen"
+      }
+    }
+  }
+}

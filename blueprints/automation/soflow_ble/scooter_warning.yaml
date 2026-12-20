@@ -1,0 +1,48 @@
+blueprint:
+  name: SoFlow – Warnung Reifendruck / Akku
+  description: >
+    Schickt eine Benachrichtigung ans Handy, sobald eine Warnung der SoFlow-Integration
+    (Reifendruck vorne/hinten, Akku niedrig, Reifensensor ohne Meldung) anspringt.
+  domain: automation
+  input:
+    warnings:
+      name: Warn-Sensoren
+      description: Die Warn-Sensoren des Scooters (Reifendruck vorne/hinten Warnung, Akku niedrig, ...).
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: soflow_ble
+              domain: binary_sensor
+    notify_device:
+      name: Handy
+      description: Gerät der Home-Assistant-Companion-App, das benachrichtigt wird.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+
+mode: queued
+
+trigger:
+  - platform: state
+    entity_id: !input warnings
+    from: "off"
+    to: "on"
+
+action:
+  - variables:
+      attrs: "{{ trigger.to_state.attributes }}"
+      detail: >-
+        {% if attrs.pressure_bar is defined and attrs.pressure_bar is not none %}
+          {{ '%.2f' | format(attrs.pressure_bar) }} bar ({{ attrs.reason }}, Soll {{ attrs.min_bar }}–{{ attrs.max_bar }} bar)
+        {% elif attrs.battery is defined %}
+          Akku {{ attrs.battery }} % (Grenze {{ attrs.min_percent }} %)
+        {% elif attrs.stale_wheels is defined %}
+          Keine Meldung seit über {{ attrs.max_hours }} h: {{ attrs.stale_wheels | join(', ') }}
+        {% endif %}
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "{{ trigger.to_state.name }}"
+    message: "{{ detail | trim }}"

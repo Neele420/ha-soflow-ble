@@ -1,0 +1,31 @@
+{
+  "domain": "soflow_ble",
+  "name": "SoFlow BLE (Community Edition)",
+  "bluetooth": [
+    {
+      "local_name": "SFSGT*",
+      "connectable": true
+    },
+    {
+      "local_name": "SFSOP*",
+      "connectable": true
+    },
+    {
+      "local_name": "SFSRE*",
+      "connectable": true
+    }
+  ],
+  "codeowners": [
+    "@Neele420"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/Neele420/ha-soflow-ble",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Neele420/ha-soflow-ble/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

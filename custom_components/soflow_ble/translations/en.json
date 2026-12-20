@@ -1,0 +1,111 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Choose scooter",
+        "description": "Switch the scooter on and disconnect the phone app so it advertises.",
+        "data": {
+          "address": "Scooter"
+        }
+      },
+      "confirm": {
+        "description": "Set up {name}?"
+      }
+    },
+    "abort": {
+      "no_devices_found": "No SoFlow scooter (SO4 Pro GT/GT2, Core2, SO One Pro) found.",
+      "already_configured": "Scooter is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tyre sensors and warnings",
+        "description": "Sensors heard recently are listed with their live values. Unscrew a sensor briefly to wake it. Instead of choosing here you can use the learn buttons on the device page.",
+        "data": {
+          "front_mac": "Front tyre sensor",
+          "rear_mac": "Rear tyre sensor",
+          "front_min_bar": "Front: warn below",
+          "front_max_bar": "Front: warn above",
+          "rear_min_bar": "Rear: warn below",
+          "rear_max_bar": "Rear: warn above",
+          "battery_min": "Battery: warn below",
+          "stale_hours": "Warn if a tyre sensor is silent longer than (0 = off)",
+          "poll_minutes": "Read battery at most every (0 = button only)"
+        }
+      }
+    },
+    "error": {
+      "same_sensor": "Front and rear cannot be the same sensor."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "front_pressure": {
+        "name": "Front tyre pressure"
+      },
+      "front_temperature": {
+        "name": "Front tyre temperature"
+      },
+      "front_last_seen": {
+        "name": "Front tyre sensor last seen"
+      },
+      "rear_pressure": {
+        "name": "Rear tyre pressure"
+      },
+      "rear_temperature": {
+        "name": "Rear tyre temperature"
+      },
+      "rear_last_seen": {
+        "name": "Rear tyre sensor last seen"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "voltage": {
+        "name": "Battery voltage"
+      },
+      "odometer": {
+        "name": "Odometer"
+      },
+      "errors": {
+        "name": "Errors"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "scooter_last_update": {
+        "name": "Last scooter read"
+      },
+      "poll_status": {
+        "name": "Read status"
+      }
+    },
+    "binary_sensor": {
+      "front_pressure_problem": {
+        "name": "Front tyre pressure warning"
+      },
+      "rear_pressure_problem": {
+        "name": "Rear tyre pressure warning"
+      },
+      "battery_low": {
+        "name": "Battery low"
+      },
+      "tpms_stale": {
+        "name": "Tyre sensor silent"
+      }
+    },
+    "button": {
+      "learn_front": {
+        "name": "Learn front tyre sensor"
+      },
+      "learn_rear": {
+        "name": "Learn rear tyre sensor"
+      },
+      "poll_now": {
+        "name": "Read battery now"
+      }
+    }
+  }
+}
