@@ -256,3 +256,41 @@ def parse_anpc_raw(raw: bytes) -> TpmsReading | None:
         return None
     j = i + len(marker)
     return _reading(raw[j], raw[j + 2], (raw[j + 3] << 8) | raw[j + 4])
+
+
+def anpc_entries(manufacturer_data: dict[int, bytes] | None) -> dict[int, bytes]:
+    """The ANPC entries (company id 0x20xx) of a manufacturer-data dict."""
+    return {
+        cid: bytes(data)
+        for cid, data in (manufacturer_data or {}).items()
+        if (cid >> 8) == 0x20 and len(data) >= 3
+    }
+
+
+def parse_anpc_current(
+    manufacturer_data: dict[int, bytes] | None,
+    raw: bytes | None,
+    previous: dict[int, bytes] | None = None,
+) -> TpmsReading | None:
+    """The reading of the packet just received.
+
+    The sensor puts its state byte where the company id belongs, so every state (0x00, 0x02 burst,
+    ...) is a separate manufacturer-data key, and Home Assistant keeps the keys of earlier packets:
+    {0x2000: now, 0x2002: the 0-bar burst from minutes ago}. The raw advert is the current packet;
+    without it, the key that changed since ``previous`` is. Ambiguous -> None rather than a stale value.
+    """
+    if raw:
+        reading = parse_anpc_raw(bytes(raw))
+        if reading is not None:
+            return reading
+    entries = anpc_entries(manufacturer_data)
+    if len(entries) == 1:
+        cid, data = next(iter(entries.items()))
+    else:
+        changed = [cid for cid, data in entries.items() if (previous or {}).get(cid) != data]
+        if len(changed) != 1:
+            return None
+        cid = changed[0]
+        data = entries[cid]
+    return _reading(cid & 0xFF, data[0], (data[1] << 8) | data[2])
+

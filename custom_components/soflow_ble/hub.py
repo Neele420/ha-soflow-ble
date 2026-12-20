@@ -82,6 +82,8 @@ class SoflowHub:
         self.last_poll_error: str | None = None
         self.last_rssi: int | None = None
         self.seen: dict[str, SeenSensor] = {}
+        # Last ANPC manufacturer-data entries per sensor, to tell the new packet from stale keys.
+        self._anpc_last: dict[str, dict[int, bytes]] = {}
 
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -186,10 +188,14 @@ class SoflowHub:
     def _on_tpms_advertisement(
         self, info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
     ) -> None:
-        reading = protocol.parse_anpc_manufacturer(info.manufacturer_data)
+        addr = info.address.upper()
+        previous = self._anpc_last.get(addr)
+        self._anpc_last[addr] = protocol.anpc_entries(info.manufacturer_data)
+        reading = protocol.parse_anpc_current(
+            info.manufacturer_data, getattr(info, "raw", None), previous
+        )
         if reading is None:
             return
-        addr = info.address.upper()
         now = dt_util.utcnow()
         self.seen[addr] = SeenSensor(reading.bar, reading.temperature, now)
 

@@ -95,6 +95,26 @@ def test_scooter_candidates():
     assert not protocol.is_candidate(None, [])
 
 
+def test_anpc_current_ignores_stale_keys():
+    # Front sensor as HA reported it: current packet 0x2000 (3.07 bar) plus the stale 0-bar burst
+    # 0x2002 from when it was unscrewed. raw = the packet actually received.
+    md = {0x2000: bytes.fromhex("17024f024f"), 0x2002: bytes.fromhex("1400920092")}
+    raw = bytes.fromhex("0303a5270509414e504308ff002017024f024f")
+    r = protocol.parse_anpc_current(md, raw)
+    assert (r.bar, r.temperature, r.state) == (3.07, 23, 0x00)
+    # Without raw: the entry that changed since the previous packet wins.
+    r = protocol.parse_anpc_current(md, None, {0x2002: bytes.fromhex("1400920092")})
+    assert r.bar == 3.07 and not r.burst
+    # Stale order reversed: the burst is the new one.
+    md2 = {0x2000: bytes.fromhex("17024f024f"), 0x2002: bytes.fromhex("1400920093")}
+    r = protocol.parse_anpc_current(md2, None, md)
+    assert r.burst
+    # Two candidates and nothing to tell them apart: no reading instead of a stale one.
+    assert protocol.parse_anpc_current(md, None, None) is None
+    # A single entry is unambiguous.
+    assert protocol.parse_anpc_current({0x2000: bytes.fromhex("17024f024f")}, None).bar == 3.07
+
+
 def test_serial_from_manufacturer():
     # Made-up serial in the layout a GT2 sends (company 93, ASCII, NUL padded).
     md = {93: b"SFSGT000000123\x00\x00"}
