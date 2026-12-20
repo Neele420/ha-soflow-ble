@@ -79,6 +79,7 @@ class SoflowHub:
         self.scooter: dict[str, Any] = {}
         self.scooter_updated: str | None = None
         self.last_poll_error: str | None = None
+        self.last_rssi: int | None = None
         self.seen: dict[str, SeenSensor] = {}
 
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
@@ -136,6 +137,19 @@ class SoflowHub:
                     bluetooth.BluetoothScanningMode.ACTIVE,
                 )
             )
+            if self.serial:
+                # The serial is only in the scan response, which a weak link often misses: also
+                # listen to the plain "SoFlow" advert (see _is_ours).
+                self._unsubs.append(
+                    bluetooth.async_register_callback(
+                        self.hass,
+                        self._on_scooter_advertisement,
+                        bluetooth.BluetoothCallbackMatcher(
+                            local_name=f"{protocol.GENERIC_NAME}*", connectable=True
+                        ),
+                        bluetooth.BluetoothScanningMode.ACTIVE,
+                    )
+                )
             self._unsubs.append(
                 async_track_time_interval(
                     self.hass, self._on_poll_timer, timedelta(minutes=self.poll_minutes)
@@ -249,7 +263,7 @@ class SoflowHub:
         self, info: bluetooth.BluetoothServiceInfoBleak, change: bluetooth.BluetoothChange
     ) -> None:
         if self.serial:
-            if protocol.serial_from_manufacturer(info.manufacturer_data) != self.serial:
+            if not self._is_ours(info):
                 return
             if info.address.upper() != self.address:
                 _LOGGER.debug("%s now advertises as %s", self.serial, info.address)
@@ -281,18 +295,21 @@ class SoflowHub:
             self._last_poll_attempt = dt_util.utcnow()
             device = self._current_device()
             if device is None:
-                self.last_poll_error = "nicht erreichbar (aus oder mit Handy verbunden)"
+                self.last_poll_error = (
+                    "nicht erreichbar: kein Signal des Scooters (aus, mit Handy verbunden "
+                    "oder außer Reichweite)"
+                )
                 async_dispatcher_send(self.hass, self.signal)
                 return False
             try:
                 data = await self._async_read_realtime(device)
             except Exception as err:  # noqa: BLE001 - BLE stacks raise many types
                 _LOGGER.debug("Poll %s failed: %r", self.address, err)
-                self.last_poll_error = f"Verbindung fehlgeschlagen: {err}"
+                self.last_poll_error = f"Verbindung fehlgeschlagen{self._signal()}: {err}"
                 async_dispatcher_send(self.hass, self.signal)
                 return False
             if data is None:
-                self.last_poll_error = "keine Echtzeitdaten empfangen"
+                self.last_poll_error = f"keine Echtzeitdaten empfangen{self._signal()}"
                 async_dispatcher_send(self.hass, self.signal)
                 return False
             self.scooter = asdict(data)
@@ -302,17 +319,50 @@ class SoflowHub:
             async_dispatcher_send(self.hass, self.signal)
             return True
 
+    def _is_ours(self, info: bluetooth.BluetoothServiceInfoBleak, others: bool | None = None) -> bool:
+        """Advert of this scooter: its serial, or the plain "SoFlow" advert without a serial.
+
+        The address changes every few minutes and the serial only comes in the scan response,
+        which a weak link often misses. A serial-less "SoFlow" advert is taken as ours only while no
+        scooter with a different serial is around, so a neighbour's scooter is never polled.
+        """
+        serial = protocol.serial_from_manufacturer(info.manufacturer_data)
+        if serial:
+            return serial == self.serial
+        if (info.name or "").strip().lower() != protocol.GENERIC_NAME.lower():
+            return False
+        if others is None:
+            others = self._other_scooter_nearby()
+        return not others
+
+    def _other_scooter_nearby(self) -> bool:
+        for info in bluetooth.async_discovered_service_info(self.hass, connectable=True):
+            serial = protocol.serial_from_manufacturer(info.manufacturer_data)
+            if serial and serial != self.serial:
+                return True
+        return False
+
     def _current_device(self):
         """BLEDevice at the scooter's current address; with a serial, the most recently seen one."""
+        self.last_rssi = None
         if self.serial:
+            others = self._other_scooter_nearby()
             matches = [
                 info
                 for info in bluetooth.async_discovered_service_info(self.hass, connectable=True)
-                if protocol.serial_from_manufacturer(info.manufacturer_data) == self.serial
+                if self._is_ours(info, others)
             ]
             if matches:
-                self.address = max(matches, key=lambda i: i.time).address.upper()
+                newest = max(matches, key=lambda i: i.time)
+                self.address = newest.address.upper()
+                self.last_rssi = newest.rssi
+        else:
+            info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+            self.last_rssi = info.rssi if info else None
         return bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+
+    def _signal(self) -> str:
+        return f" (Signal {self.last_rssi} dBm)" if self.last_rssi is not None else ""
 
     async def _async_read_realtime(self, device) -> protocol.ScooterData | None:
         client = await establish_connection(

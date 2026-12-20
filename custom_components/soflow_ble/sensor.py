@@ -136,7 +136,7 @@ SENSORS: list[SoflowSensorDescription] = [
         key="poll_status",
         translation_key="poll_status",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda hub: hub.last_poll_error or "ok",
+        value=lambda hub: (hub.last_poll_error or "ok")[:255],
     ),
 ]
 
