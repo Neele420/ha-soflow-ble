@@ -1,5 +1,10 @@
 # SoFlow BLE (Community Edition) für Home Assistant
 
+[![HACS](https://github.com/Neele420/ha-soflow-ble/actions/workflows/hacs.yml/badge.svg)](https://github.com/Neele420/ha-soflow-ble/actions/workflows/hacs.yml)
+[![Hassfest](https://github.com/Neele420/ha-soflow-ble/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Neele420/ha-soflow-ble/actions/workflows/hassfest.yml)
+[![Tests](https://github.com/Neele420/ha-soflow-ble/actions/workflows/tests.yml/badge.svg)](https://github.com/Neele420/ha-soflow-ble/actions/workflows/tests.yml)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
+
 Eigene Home-Assistant-Integration für SoFlow-E-Scooter der **SO-One-Pro-Familie**
 (SO4 Pro GT / GT2, SO4 Pro Core2, SO One Pro). Sie arbeitet lokal per Bluetooth, ohne Handy
 und ohne Cloud:
