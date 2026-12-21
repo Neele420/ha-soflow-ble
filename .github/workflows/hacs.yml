@@ -19,5 +19,7 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # The icon is not (yet) in home-assistant/brands.
-          ignore: brands
+          # brands: the icon is not (yet) in home-assistant/brands.
+          # license: PolyForm Noncommercial is deliberately not OSI-approved; it only
+          # matters for the HACS default list, not for use as a custom repository.
+          ignore: brands license
