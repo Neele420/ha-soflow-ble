@@ -84,16 +84,48 @@
         "name": "Reifensensor hinten zuletzt gesehen"
       },
       "battery": {
-        "name": "Akku"
+        "name": "Akku",
+        "state_attributes": {
+          "last_update": {
+            "name": "Stand"
+          },
+          "stale": {
+            "name": "Veraltet"
+          }
+        }
       },
       "voltage": {
-        "name": "Akkuspannung"
+        "name": "Akkuspannung",
+        "state_attributes": {
+          "last_update": {
+            "name": "Stand"
+          },
+          "stale": {
+            "name": "Veraltet"
+          }
+        }
       },
       "odometer": {
-        "name": "Gesamtkilometer"
+        "name": "Gesamtkilometer",
+        "state_attributes": {
+          "last_update": {
+            "name": "Stand"
+          },
+          "stale": {
+            "name": "Veraltet"
+          }
+        }
       },
       "errors": {
-        "name": "Fehler"
+        "name": "Fehler",
+        "state_attributes": {
+          "last_update": {
+            "name": "Stand"
+          },
+          "stale": {
+            "name": "Veraltet"
+          }
+        }
       },
       "firmware": {
         "name": "Firmware"

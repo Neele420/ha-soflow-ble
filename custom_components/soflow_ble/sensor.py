@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -29,6 +29,13 @@ from . import SoflowConfigEntry
 from .const import FRONT, REAR
 from .entity import SoflowEntity
 from .hub import SoflowHub
+
+
+# Polled only to re-check whether the scooter values have gone stale; no I/O.
+SCAN_INTERVAL = timedelta(minutes=1)
+
+# Values read from the scooter itself; they carry the "stale" marker.
+_SCOOTER_KEYS = {"battery", "voltage", "odometer", "errors"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -136,7 +143,9 @@ SENSORS: list[SoflowSensorDescription] = [
         key="poll_status",
         translation_key="poll_status",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda hub: (hub.last_poll_error or "ok")[:255],
+        value=lambda hub: (hub.last_poll_error or ("veraltet" if hub.scooter_stale else "ok"))[
+            :255
+        ],
     ),
 ]
 
@@ -156,6 +165,12 @@ class SoflowSensor(SoflowEntity, SensorEntity):
         self.entity_description = description
 
     @property
+    def should_poll(self) -> bool:
+        # Staleness changes with time alone, without a new advert or poll.
+        key = self.entity_description.key
+        return key in _SCOOTER_KEYS or key == "poll_status"
+
+    @property
     def available(self) -> bool:
         return self.entity_description.available(self.hub)
 
@@ -169,4 +184,9 @@ class SoflowSensor(SoflowEntity, SensorEntity):
         for slot in (FRONT, REAR):
             if key == f"{slot}_pressure":
                 return {"sensor_address": self.hub.mac_for(slot)}
+        if key in _SCOOTER_KEYS:
+            return {
+                "last_update": _ts(self.hub.scooter_updated),
+                "stale": self.hub.scooter_stale,
+            }
         return None

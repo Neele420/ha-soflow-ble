@@ -83,6 +83,9 @@ Danach eine Automation daraus erstellen und die Warn-Sensoren sowie dein Handy a
 
 - **Akkuwert nur bei eingeschaltetem Scooter:** Er ist nur sichtbar, wenn er eingeschaltet ist und
   kein Handy verbunden ist. Sonst bleibt der letzte Wert stehen, siehe *Letzte Scooter-Abfrage*.
+  Ist er älter als zwei Abfrageintervalle (mindestens 1 h; bei Abfrage 0: 24 h), zeigt
+  *Abfragestatus* „veraltet“, und Akku, Spannung, Gesamtkilometer und Fehler haben das Attribut
+  `stale: true` (Stand im Attribut `last_update`).
 - **Kurze Blockade der Handy-App:** Während einer Abfrage (wenige Sekunden) kann sich die Handy-App
   nicht verbinden. Wenn das stört, die Abfrage auf 0 stellen und nur den Knopf nutzen.
 - **Andere SoFlow-Modelle** nutzen andere Protokollvarianten und werden nicht unterstützt.

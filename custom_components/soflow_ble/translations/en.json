@@ -84,16 +84,48 @@
         "name": "Rear tyre sensor last seen"
       },
       "battery": {
-        "name": "Battery"
+        "name": "Battery",
+        "state_attributes": {
+          "last_update": {
+            "name": "Last update"
+          },
+          "stale": {
+            "name": "Stale"
+          }
+        }
       },
       "voltage": {
-        "name": "Battery voltage"
+        "name": "Battery voltage",
+        "state_attributes": {
+          "last_update": {
+            "name": "Last update"
+          },
+          "stale": {
+            "name": "Stale"
+          }
+        }
       },
       "odometer": {
-        "name": "Odometer"
+        "name": "Odometer",
+        "state_attributes": {
+          "last_update": {
+            "name": "Last update"
+          },
+          "stale": {
+            "name": "Stale"
+          }
+        }
       },
       "errors": {
-        "name": "Errors"
+        "name": "Errors",
+        "state_attributes": {
+          "last_update": {
+            "name": "Last update"
+          },
+          "stale": {
+            "name": "Stale"
+          }
+        }
       },
       "firmware": {
         "name": "Firmware"

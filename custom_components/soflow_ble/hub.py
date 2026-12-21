@@ -173,6 +173,22 @@ class SoflowHub:
     def poll_minutes(self) -> int:
         return int(self.entry.options.get(CONF_POLL_MINUTES, DEFAULT_POLL_MINUTES))
 
+    @property
+    def scooter_stale(self) -> bool:
+        """True when the battery values were not confirmed recently.
+
+        Recently means two poll intervals (at least an hour), or a day when polling is off.
+        The values are kept either way; this only marks them as possibly out of date.
+        """
+        updated = dt_util.parse_datetime(self.scooter_updated) if self.scooter_updated else None
+        if updated is None:
+            return True
+        if self.poll_minutes > 0:
+            limit = timedelta(minutes=max(2 * self.poll_minutes, 60))
+        else:
+            limit = timedelta(hours=24)
+        return dt_util.utcnow() - updated > limit
+
     def mac_for(self, slot: str) -> str | None:
         key = CONF_FRONT_MAC if slot == FRONT else CONF_REAR_MAC
         mac = self.entry.options.get(key)
