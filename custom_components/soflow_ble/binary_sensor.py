@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -22,6 +23,7 @@ from .const import (
     DEFAULT_MAX_BAR,
     DEFAULT_MIN_BAR,
     DEFAULT_STALE_HOURS,
+    DOMAIN,
     FRONT,
     REAR,
 )
@@ -33,9 +35,26 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: SoflowConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     hub = entry.runtime_data
-    async_add_entities(
-        [PressureProblem(hub, FRONT), PressureProblem(hub, REAR), BatteryLow(hub), SensorStale(hub)]
-    )
+    entities: list[BinarySensorEntity] = [
+        PressureProblem(hub, FRONT),
+        PressureProblem(hub, REAR),
+        BatteryLow(hub),
+    ]
+    if _stale_hours(entry) > 0:
+        entities.append(SensorStale(hub))
+    else:
+        # The warning is switched off (0 h): no entity rather than one that is always
+        # unavailable. Changing the option reloads the entry, which brings it back.
+        reg = er.async_get(hass)
+        if entity_id := reg.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{hub.uid}_{SensorStale.KEY}"
+        ):
+            reg.async_remove(entity_id)
+    async_add_entities(entities)
+
+
+def _stale_hours(entry: SoflowConfigEntry) -> float:
+    return float(entry.options.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS))
 
 
 class PressureProblem(SoflowEntity, BinarySensorEntity):
@@ -103,16 +122,18 @@ class BatteryLow(SoflowEntity, BinarySensorEntity):
 class SensorStale(SoflowEntity, BinarySensorEntity):
     """On when a learned tyre sensor has not been heard for longer than the configured hours.
 
-    Off by default (0 h): the sensors only broadcast while the wheel turns or the pressure changes.
+    Off by default (0 h), and then not created at all: the sensors only broadcast while the
+    wheel turns or the pressure changes.
     """
 
+    KEY = "tpms_stale"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     def __init__(self, hub: SoflowHub) -> None:
-        super().__init__(hub, "tpms_stale")
+        super().__init__(hub, self.KEY)
 
     def _hours(self) -> float:
-        return float(self.hub.entry.options.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS))
+        return _stale_hours(self.hub.entry)
 
     def _stale(self) -> list[str]:
         limit = timedelta(hours=self._hours())
@@ -128,7 +149,7 @@ class SensorStale(SoflowEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        return self._hours() > 0 and any(self.hub.mac_for(s) for s in (FRONT, REAR))
+        return any(self.hub.mac_for(s) for s in (FRONT, REAR))
 
     @property
     def is_on(self) -> bool:

@@ -54,6 +54,7 @@
           "allow_pairing": "Mit dem Scooter koppeln (für den Akku beim GT2 nötig)"
         },
         "data_description": {
+          "stale_hours": "Bei 0 ist die Warnung aus, und den Sensor „Reifensensor ohne Meldung“ gibt es nicht. Die Reifensensoren senden nur, wenn sich das Rad dreht oder der Druck ändert; im Stand schweigen sie oft stundenlang.",
           "allow_pairing": "Den Bluetooth-Proxy mit dem Scooter koppeln, wenn er es verlangt. Danach muss der Scooter eventuell neu mit der Handy-App gekoppelt werden."
         }
       }

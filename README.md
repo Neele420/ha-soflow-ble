@@ -66,7 +66,7 @@ Home Assistant neu starten.
 |---|---|---|
 | Vorne / hinten: warnen unter / über | 2,2 / 3,5 bar | Sollbereich je Rad |
 | Akku: warnen unter | 20 % | Grenze für *Akku niedrig* |
-| Reifensensor schweigt länger als | 0 h (aus) | Die Sensoren schlafen im Stand, deshalb standardmäßig aus |
+| Reifensensor schweigt länger als | 0 h (aus) | Die Sensoren schlafen im Stand, deshalb standardmäßig aus. Bei 0 gibt es den Sensor „Reifensensor ohne Meldung“ nicht |
 | Akku höchstens abfragen alle | 30 min | 0 = nur über den Knopf *Akku jetzt abfragen* |
 
 ## Benachrichtigung (Blueprint)

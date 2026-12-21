@@ -54,6 +54,7 @@
           "allow_pairing": "Pair with the scooter (needed for battery on a GT2)"
         },
         "data_description": {
+          "stale_hours": "At 0 the warning is off and there is no \"Tyre sensor silent\" sensor. The tyre sensors only broadcast while the wheel turns or the pressure changes; a parked scooter's sensors can stay silent for hours.",
           "allow_pairing": "Pair the Bluetooth proxy with the scooter when it asks for it. The scooter may then have to be paired with the phone app again."
         }
       }
